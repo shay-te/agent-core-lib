@@ -74,6 +74,14 @@ class StatsRefLLMView(RefLLMView):
     stats: Any
 
 
+class TextRefLLMView(RefLLMView):
+    """Instructions text the host's own users wrote for the model to read
+    (a skill). Never a record's data: the gate PII-scrubs ``text`` like
+    every other payload. ``id`` is the stored text's id.
+    """
+    text: str
+
+
 def build_refs(ref_type: Union[RefType, int, Any], ids: Iterable[int]) -> List[Dict[str, Any]]:
     """Build a list of ``refs`` entries from an iterable of ids.
 
