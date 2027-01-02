@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+from pathlib import Path
 
 from agent_core_lib.helpers.cached_file_render import (
     cached_file_render,
@@ -33,11 +34,16 @@ def read_architecture_doc(
     *,
     logger: logging.Logger | None = None,
 ) -> str:
+    normalized = str(path or '').strip()
+    if not normalized:
+        return ''
+    if logger is not None and not Path(normalized).expanduser().is_file():
+        logger.warning(
+            'architecture doc path %s is not a file; skipping context injection',
+            Path(normalized).expanduser(),
+        )
     return cached_file_render(
-        path,
+        normalized,
         lambda file_path: _LIVING_DOC_DIRECTIVE_TEMPLATE.format(path=str(file_path)),
-        logger=logger,
-        stat_error_message=(
-            'architecture doc path %s is not a file; skipping context injection'
-        ),
+        variant='architecture',
     )

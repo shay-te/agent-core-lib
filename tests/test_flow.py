@@ -6,7 +6,7 @@ end-to-end the way a host agent client does when building (A) an
 implementation prompt and (B) a review-fix prompt, then asserts the
 composed text is coherent. It is deliberately product-agnostic — every
 fixture is fake (fake ticket ids like ``PROJ-42``, tmp dirs, fake authors)
-and assertions target structural behavior, not kato product wording.
+and assertions target structural behavior, not any product's wording.
 """
 from __future__ import annotations
 
@@ -67,7 +67,7 @@ class ImplementationPromptFlowTests(unittest.TestCase):
         self.task = SimpleNamespace(
             id='PROJ-42',
             summary='Fix the thing',
-            branch_name='kato/PROJ-42',
+            branch_name='agent/PROJ-42',
         )
         self.prepared = SimpleNamespace(
             repositories=[
@@ -128,7 +128,13 @@ class ImplementationPromptFlowTests(unittest.TestCase):
         self.assertIn('- svc at ' + self.repo_dir, prompt)
         self.assertIn('prepared branch feature/x from main', prompt)
         # The orchestration layer owns publishing — agent must not push.
-        self.assertIn('do not run git checkout', prompt)
+        # Branch movement stays forbidden...
+        self.assertIn('git checkout', prompt)
+        # ...but the prompt must ALSO say what git IS available, or the
+        # agent generalises the prohibitions into "no git at all" and
+        # refuses an operator asking it to revert a file.
+        self.assertIn('EVERYTHING ELSE IN GIT IS AVAILABLE', prompt)
+        self.assertIn('git restore --source=<commit>', prompt)
 
     def test_agents_md_body_surfaces_via_wrapper(self) -> None:
         prompt = self._assemble_prompt()
@@ -204,7 +210,7 @@ class ReviewFixPromptFlowTests(unittest.TestCase):
             body='Please rename this',
             all_comments=[
                 {'author': 'alice', 'body': 'Please rename this'},
-                {'author': 'kato', 'body': 'Kato addressed review comment c-1 — done.'},
+                {'author': 'bot', 'body': 'Bot addressed review comment c-1 — done.'},
             ],
         )
         # A PR-level comment: no file_path / no line, so it renders as the
@@ -253,6 +259,7 @@ class ReviewFixPromptFlowTests(unittest.TestCase):
         batch = review_comments_batch_text(
             [self.file_comment, self.pr_comment],
             workspace_path=self.workspace,
+        wrap=None,
         )
         # Numbered 1. and 2.
         self.assertIn('1.', batch)
@@ -268,13 +275,18 @@ class ReviewFixPromptFlowTests(unittest.TestCase):
         self.assertLess(batch.index('1.'), batch.index('2.'))
 
     def test_context_text_drops_self_reply_keeps_reviewer(self) -> None:
-        context = review_comment_context_text(self.file_comment)
+        context = review_comment_context_text(
+            self.file_comment,
+            self_reply_prefixes=(
+                'Bot addressed review comment ',
+                'Bot addressed this review comment',
+            ),
+        )
         self.assertIn('Review comment context:', context)
         # alice's reviewer comment is kept...
         self.assertIn('- alice: Please rename this', context)
-        # ...the bot's own "Kato addressed ..." self-reply is dropped.
-        self.assertNotIn('Kato addressed', context)
-        self.assertNotIn('kato:', context)
+        # ...the bot's own "Bot addressed ..." self-reply is dropped.
+        self.assertNotIn('Bot addressed', context)
 
     def test_context_text_empty_for_single_comment_thread(self) -> None:
         # A thread with one comment has no extra context to render.
@@ -290,8 +302,15 @@ class ReviewFixPromptFlowTests(unittest.TestCase):
         batch = review_comments_batch_text(
             [self.file_comment, self.pr_comment],
             workspace_path=self.workspace,
+        wrap=None,
         )
-        context = review_comment_context_text(self.file_comment)
+        context = review_comment_context_text(
+            self.file_comment,
+            self_reply_prefixes=(
+                'Bot addressed review comment ',
+                'Bot addressed this review comment',
+            ),
+        )
         prompt = '\n\n'.join([title, location, snippet, batch, context])
 
         # Title, the precise location, the marked snippet, the batch's
@@ -302,7 +321,7 @@ class ReviewFixPromptFlowTests(unittest.TestCase):
         self.assertIn('→', prompt)
         self.assertIn('(no file/line — PR-level comment)', prompt)
         self.assertIn('- alice: Please rename this', prompt)
-        self.assertNotIn('Kato addressed', prompt)
+        self.assertNotIn('Bot addressed', prompt)
 
 
 if __name__ == '__main__':

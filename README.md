@@ -145,3 +145,20 @@ python -m unittest discover -s tests -p "test_*.py"
 Tests are self-contained and use fake keys, localhost URLs, and fake
 model names. The library imports no host application package and no
 backend implementation package.
+
+## What else lives in this repository
+
+Each top-level folder is its own package; installing the repository installs all
+of them:
+
+- `agent_core_lib` — the shared agent behavior and safety helpers above
+- `claude_core_lib`, `codex_core_lib`, `grok_core_lib`, `opencode_core_lib`,
+  `openhands_core_lib`, `bedrock_core_lib` — one agent each
+- `agent_backend_core_lib`, `agent_provider_contracts` — pick an agent by name
+- `agent_skills_core_lib` — list, add, update and remove agent skills (from GitHub links)
+- `sandbox_core_lib`, `provider_client_base`, `utils_core_lib` — what they run on
+
+### Installing
+
+Needs `core-lib` 0.2.4 or newer. `llm-core-lib` and `pii-core-lib` (used by
+`agent_core_lib.safety`) are installed from their own repositories.
