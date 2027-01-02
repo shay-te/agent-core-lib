@@ -11,7 +11,7 @@ scope helpers, and the review-comment context/snippet/batch/location
 renderers including byte-budget truncation.
 
 All fixtures are fake (``PROJ-1`` ids, tempfile paths, ``reviewer``
-authors). No kato import, no network, no DB.
+authors). No product import, no network, no DB.
 """
 from __future__ import annotations
 
@@ -22,7 +22,6 @@ from types import SimpleNamespace
 
 from agent_core_lib.helpers.agent_prompt_utils import (
     IGNORED_REPOSITORY_FOLDERS_ENV,
-    _is_self_reply_body,
     agents_instructions_text,
     chat_continuity_ground_truth_block,
     forbidden_repository_guardrails_text,
@@ -165,6 +164,12 @@ class PrependChatWorkspaceContextTests(unittest.TestCase):
         # Continuity still prepends; prompt remains the tail.
         self.assertTrue(out.endswith(prompt))
         self.assertIn('Continuity instruction', out)
+
+    def test_branch_name_passes_through_to_the_inventory_block(self) -> None:
+        out = prepend_chat_workspace_context(
+            'PROMPT', cwd='/wks/PROJ/repo-a', branch_name='feature/export',
+        )
+        self.assertIn('checked out on feature/export', out)
 
 
 class SecurityGuardrailsTextTests(unittest.TestCase):
@@ -379,38 +384,46 @@ class ReviewCommentContextTextTests(unittest.TestCase):
 
     def test_self_reply_and_invalid_items_are_dropped(self) -> None:
         # Lines 323-330: non-dict skipped, empty body skipped, self-reply
-        # body dropped. The self-reply prefix here is the function's
-        # documented INPUT filter, not a test coupling.
+        # body dropped. The self-reply filtering happens ONLY when the
+        # caller passes ``self_reply_prefixes`` — the base hardcodes none.
         comment = SimpleNamespace(
             all_comments=[
                 'not-a-dict',                                  # line 323-324 skip
                 {'author': 'bob', 'body': ''},                # line 327-328 skip
-                {'author': 'bot', 'body': 'Kato addressed review comment 5'},
+                {'author': 'bot', 'body': 'Bot addressed review comment 5'},
                 {'author': 'carol', 'body': 'keep me'},
             ],
         )
-        out = review_comment_context_text(comment)
+        out = review_comment_context_text(
+            comment,
+            self_reply_prefixes=(
+                'Bot addressed review comment ',
+                'Bot addressed this review comment',
+            ),
+        )
         self.assertIn('- carol: keep me', out)
-        self.assertNotIn('Kato addressed', out)
+        self.assertNotIn('Bot addressed', out)
         self.assertNotIn('bob', out)
 
     def test_everything_filtered_returns_empty(self) -> None:
         # Lines 333-334: list long enough but all entries filtered → ''.
+        # Both entries drop only because the caller supplies the prefixes.
         comment = SimpleNamespace(
             all_comments=[
-                {'author': 'bot', 'body': 'Kato addressed this review comment'},
+                {'author': 'bot', 'body': 'Bot addressed this review comment'},
                 {'author': 'bot2', 'body': ''},
             ],
         )
-        self.assertEqual(review_comment_context_text(comment), '')
-
-
-class IsSelfReplyBodyTests(unittest.TestCase):
-    def test_matches_known_prefixes(self) -> None:
-        # Line 352: both prefixes recognized; unrelated body is not.
-        self.assertTrue(_is_self_reply_body('Kato addressed review comment 7'))
-        self.assertTrue(_is_self_reply_body('Kato addressed this review comment now'))
-        self.assertFalse(_is_self_reply_body('A normal review comment'))
+        self.assertEqual(
+            review_comment_context_text(
+                comment,
+                self_reply_prefixes=(
+                    'Bot addressed review comment ',
+                    'Bot addressed this review comment',
+                ),
+            ),
+            '',
+        )
 
 
 class ReviewRepositoryContextTests(unittest.TestCase):
@@ -522,8 +535,8 @@ class ReviewCommentCodeSnippetTests(unittest.TestCase):
 class ReviewCommentsBatchTextTests(unittest.TestCase):
     def test_empty_comments_returns_empty(self) -> None:
         # Lines 412-413.
-        self.assertEqual(review_comments_batch_text([]), '')
-        self.assertEqual(review_comments_batch_text(None), '')
+        self.assertEqual(review_comments_batch_text([], wrap=None), '')
+        self.assertEqual(review_comments_batch_text(None, wrap=None), '')
 
     def test_pr_level_and_localized_headers(self) -> None:
         # Lines 414-434: a localized comment (file/line) and a PR-level
@@ -538,7 +551,7 @@ class ReviewCommentsBatchTextTests(unittest.TestCase):
             file_path='', line_number='',
             line_type='', commit_sha='',
         )
-        out = review_comments_batch_text([localized, pr_level])
+        out = review_comments_batch_text([localized, pr_level], wrap=None)
         self.assertIn('File: mod.py:4', out)
         self.assertIn('(no file/line — PR-level comment)', out)
         self.assertIn('Comment by alice: change this', out)
@@ -557,7 +570,7 @@ class ReviewCommentsBatchTextTests(unittest.TestCase):
                 file_path='mod.py', line_number=2,
                 line_type='', commit_sha='',
             )
-            out = review_comments_batch_text([comment], workspace_path=tmp)
+            out = review_comments_batch_text([comment], workspace_path=tmp, wrap=None)
             self.assertIn('Code at line 2:', out)
             self.assertIn('beta', out)
 
@@ -570,7 +583,7 @@ class ReviewCommentsBatchTextTests(unittest.TestCase):
                 file_path='', line_number='',
                 line_type='', commit_sha='',
             )
-            out = review_comments_batch_text([comment], workspace_path=tmp)
+            out = review_comments_batch_text([comment], workspace_path=tmp, wrap=None)
             self.assertNotIn('Code at line', out)
             self.assertIn('Comment by bob: general note', out)
 

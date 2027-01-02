@@ -1,39 +1,35 @@
-import os
+import pathlib
+import re
 
-import setuptools
+from setuptools import find_namespace_packages, find_packages, setup
 
-import agent_core_lib
+here = pathlib.Path(__file__).resolve().parent
+version = re.search(
+    r"__version__ = '([^']+)'",
+    (here / 'agent_core_lib' / '__init__.py').read_text(encoding='utf-8'),
+).group(1)
+requirements = [
+    line.strip()
+    for line in (here / 'requirements.txt').read_text(encoding='utf-8').splitlines()
+    if line.strip() and not line.startswith('#')
+]
+packages = find_packages(exclude=['tests', 'tests.*', '*.tests', '*.tests.*'])
+packages += find_namespace_packages(include=['hydra_plugins.*'])
 
-from setuptools import find_namespace_packages, setup
-from pip._internal.network.session import PipSession
-from pip._internal.req import parse_requirements
-
-dir_path = os.path.dirname(os.path.realpath(__file__))
-install_reqs = parse_requirements(os.path.join(dir_path, 'requirements.txt'), session=PipSession)
-requirements = []
-try:
-    requirements = [str(ir.req) for ir in install_reqs]
-except:
-    requirements = [str(ir.requirement) for ir in install_reqs]
-
-packages1 = setuptools.find_packages()
-packages2 = find_namespace_packages(include=['hydra_plugins.*'])
-packages = list(set(packages1 + packages2))
-
-with open('README.md', 'r') as fh:
-    long_description = fh.read()
-
-    setup(
-        name='agent_core_lib',
-        version=agent_core_lib.__version__,
-        author='shay tessler',
-        author_email='shay@shay-te.com',
-        description='agent base project',
-        long_description=long_description,
-        long_description_content_type='text/markdown',
-        url='',
-        packages=packages,
-        install_requires=requirements,
-        include_package_data=True,
-        python_requires='>=3.7',
-    )
+setup(
+    name='agent_core_lib',
+    version=version,
+    author='shay tessler',
+    author_email='shay@shay-te.com',
+    description='Agent behavior, agent CLI transports and the sandbox they run in',
+    long_description=(here / 'README.md').read_text(encoding='utf-8'),
+    long_description_content_type='text/markdown',
+    packages=sorted(set(packages)),
+    install_requires=requirements,
+    include_package_data=True,
+    package_data={
+        'agent_core_lib': ['config/*.yaml'],
+        'sandbox_core_lib': ['Dockerfile', '*.sh', 'seccomp/*.json', '*.md'],
+    },
+    python_requires='>=3.10',
+)
